@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>StaffLens — Sheet Music Note Reader (OMR Prototype)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: var(--surface);
+      padding: 12px 16px;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    header h1 {
+      font-size: 1.15rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    header h1 span.badge {
+      font-size: 0.7rem;
+      background: var(--accent);
+      color: #0f172a;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 16px;
+      background: #131c31;
+      border-bottom: 1px solid #26334d;
+      align-items: center;
+    }
+
+    button, select, label.btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.9rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    button:hover, label.btn:hover { background: #475569; }
+    button.primary { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 600; }
+    button.primary:hover { background: var(--accent-hover); }
+    button.danger { background: #7f1d1d; border-color: #991b1b; }
+    button.danger:hover { background: #991b1b; }
+    button.active { background: var(--green); color: #052e16; border-color: var(--green); font-weight: 600; }
+
+    input[type="file"] { display: none; }
+
+    .select-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 14px 16px;
+      gap: 14px;
+      max-width: 1100px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .stage {
+      position: relative;
+      background: #020617;
+      border: 1px solid #334155;
+      border-radius: var(--radius);
+      overflow: hidden;
+      min-height: 280px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    video, canvas#mainCanvas {
+      max-width: 100%;
+      max-height: 62vh;
+      display: block;
+    }
+
+    video { width: 100%; object-fit: contain; }
+
+    .overlay-hint {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.82);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      pointer-events: none;
+      white-space: nowrap;
+      border: 1px solid rgba(255,255,255,0.12);
+    }
+
+    .placeholder {
+      color: var(--muted);
+      text-align: center;
+      padding: 36px 20px;
+      line-height: 1.5;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid #334155;
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .panel-header h2 { font-size: 0.98rem; }
+
+    .notes-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      min-height: 44px;
+      align-items: center;
+    }
+
+    .note-chip {
+      background: #0f172a;
+      border: 1px solid #38bdf8;
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 1rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: transform 0.1s, background 0.15s;
+    }
+
+    .note-chip:hover { background: #1e293b; transform: translateY(-1px); }
+    .note-chip.playing { background: var(--accent); color: #0f172a; }
+    .note-chip small { font-weight: 400; opacity: 0.75; font-size: 0.75rem; }
+
+    .status {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .settings-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .settings-row input[type="range"] {
+      vertical-align: middle;
+      accent-color: var(--accent);
+    }
+
+    /* Edit Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: var(--surface);
+      border: 1px solid #475569;
+      border-radius: var(--radius);
+      padding: 18px;
+      width: 100%;
+      max-width: 340px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .modal h3 { font-size: 1rem; }
+
+    .modal-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 6px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>StaffLens <span class="badge">OMR Prototype</span></h1>
+  <div class="status" id="statusText">Έτοιμο. Άνοιξε κάμερα, ανέβασε φωτογραφία ή δοκίμασε το Demo.</div>
+</header>
+
+<div class="controls-bar">
+  <button class="primary" id="btnCamera">📷 Κάμερα</button>
+  <button id="btnCapture" style="display:none;">📸 Πάγωμα & Ανάλυση</button>
+  <button id="btnLive" style="display:none;">⚡ Live AR (Beta)</button>
+
+  <label class="btn" for="fileInput">🖼️ Φωτογραφία</label>
+  <input type="file" id="fileInput" accept="image/*" />
+
+  <button id="btnDemo">🎵 Demo Παρτιτούρα</button>
+
+  <div class="select-group">
+    <label for="clefSelect">Κλειδί:</label>
+    <select id="clefSelect">
+      <option value="treble" selected>Sol (Treble)</option>
+      <option value="bass">Fa (Bass)</option>
+    </select>
+  </div>
+
+  <div class="select-group">
+    <label for="keySigSelect">Οπλισμός:</label>
+    <select id="keySigSelect">
+      <option value="0" selected>C major / A minor (0)</option>
+      <option value="1">G / Em (1♯: F♯)</option>
+      <option value="2">D / Bm (2♯: F♯, C♯)</option>
+      <option value="3">A / F♯m (3♯: F♯, C♯, G♯)</option>
+      <option value="-1">F / Dm (1♭: B♭)</option>
+      <option value="-2">B♭ / Gm (2♭: B♭, E♭)</option>
+      <option value="-3">E♭ / Cm (3♭: B♭, E♭, A♭)</option>
+    </select>
+  </div>
+</div>
+
+<main>
+  <div class="stage" id="stage">
+    <div class="placeholder" id="placeholder">
+      Πάτησε <strong>«Κάμερα»</strong> για να σκοπεύσεις σε έντυπο πεντάγραμμο,<br/>
+      <strong>«Φωτογραφία»</strong> για ανάλυση εικόνας από τη συσκευή σου,<br/>
+      ή <strong>«Demo Παρτιτούρα»</strong> για άμεση δοκιμή.
+    </div>
+    <video id="video" autoplay playsinline muted style="display:none;"></video>
+    <canvas id="mainCanvas

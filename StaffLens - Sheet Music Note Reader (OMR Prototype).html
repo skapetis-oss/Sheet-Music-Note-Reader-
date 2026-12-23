@@ -1,0 +1,1357 @@
+<!DOCTYPE html>
+<html lang="el" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>StaffLens - Sheet Music Note Reader</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e2e',
+                            925: '#0b101b',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0b101b;
+            color: #f8fafc;
+            overscroll-behavior-y: none;
+        }
+        /* Custom sleek scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 999px;
+        }
+        /* Canvas container responsiveness */
+        #canvasWrapper {
+            position: relative;
+            width: 100%;
+            min-height: 260px;
+            max-height: 62vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background:
+                radial-gradient(circle at 20% 20%, rgba(245, 158, 11, 0.06), transparent 40%),
+                radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.06), transparent 40%),
+                #0f172a;
+            overflow: hidden;
+        }
+        canvas#mainCanvas {
+            max-width: 100%;
+            max-height: 62vh;
+            width: auto;
+            height: auto;
+            display: block;
+            touch-action: manipulation;
+            cursor: crosshair;
+        }
+        video#cameraFeed {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: none;
+        }
+        /* Custom range slider */
+        input[type="range"].studio-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            border-radius: 999px;
+            background: #334155;
+            outline: none;
+        }
+        input[type="range"].studio-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #f59e0b;
+            cursor: pointer;
+            border: 2px solid #0f172a;
+            box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.3);
+        }
+        /* Subtle pulse for live mode indicator */
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.45; transform: scale(0.85); }
+        }
+        .live-dot {
+            animation: pulse-dot 1.4s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased selection:bg-amber-500/30 selection:text-amber-200">
+
+    <!-- Top Navigation / Header -->
+    <header class="border-b border-slate-800/80 bg-slate-900/90 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center shadow-lg shadow-amber-500/20 text-slate-950 font-extrabold text-lg">
+                    ♪
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">StaffLens</h1>
+                        <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 uppercase tracking-wider">OMR Prototype</span>
+                    </div>
+                    <p class="text-[11px] sm:text-xs text-slate-400 leading-tight">Αναγνώριση νοτών πενταγράμμου (A, B, C, D, E, F, G)</p>
+                </div>
+            </div>
+
+            <!-- Live workflow pill -->
+            <div class="hidden md:flex items-center gap-2 text-xs text-slate-400 bg-slate-800/70 px-3 py-1.5 rounded-full border border-slate-700/60">
+                <span class="text-amber-400 font-semibold">1.</span> Στόχευσε επίπεδα
+                <span class="text-slate-600">→</span>
+                <span class="text-amber-400 font-semibold">2.</span> Πάγωμα καρέ
+                <span class="text-slate-600">→</span>
+                <span class="text-amber-400 font-semibold">3.</span> Διόρθωση / Ακρόαση
+            </div>
+
+            <!-- Live status badge -->
+            <div id="liveBadge" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-500/15 border border-red-500/30 text-red-400 text-xs font-semibold">
+                <span class="w-2 h-2 rounded-full bg-red-500 live-dot"></span>
+                LIVE AR
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-5 py-3 sm:py-4 flex flex-col gap-3">
+
+        <!-- Action / Input Bar -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-2.5 sm:p-3 shadow-xl">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <!-- Source Buttons -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="btnCamera" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-semibold text-xs sm:text-sm transition shadow-md shadow-amber-500/15">
+                        <i data-lucide="camera" class="w-4 h-4"></i>
+                        <span>Κάμερα</span>
+                    </button>
+
+                    <button id="btnCapture" type="button" class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-semibold text-xs sm:text-sm transition shadow-md shadow-emerald-500/15">
+                        <i data-lucide="aperture" class="w-4 h-4"></i>
+                        <span>Πάγωμα Καρέ</span>
+                    </button>
+
+                    <button id="btnLiveToggle" type="button" class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium text-xs sm:text-sm transition">
+                        <i data-lucide="radio" class="w-4 h-4 text-red-400"></i>
+                        <span id="liveToggleText">Live Mode (Beta)</span>
+                    </button>
+
+                    <label class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-100 border border-slate-700 font-medium text-xs sm:text-sm transition cursor-pointer">
+                        <i data-lucide="upload" class="w-4 h-4 text-sky-400"></i>
+                        <span>Φωτογραφία</span>
+                        <input id="fileInput" type="file" accept="image/*" class="hidden">
+                    </label>
+
+                    <button id="btnDemo" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 active:scale-[0.98] text-indigo-300 border border-indigo-500/30 font-medium text-xs sm:text-sm transition">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i>
+                        <span>Demo Παρτιτούρα</span>
+                    </button>
+                </div>
+
+                <!-- Playback & Rescan -->
+                <div class="flex items-center gap-2">
+                    <button id="btnRescan" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-medium text-xs sm:text-sm transition" title="Επανάληψη ανάλυσης OMR">
+                        <i data-lucide="scan-line" class="w-4 h-4 text-amber-400"></i>
+                        <span class="hidden sm:inline">Επανασάρωση</span>
+                    </button>
+
+                    <button id="btnPlayAll" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 font-semibold text-xs sm:text-sm transition">
+                        <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+                        <span id="playAllText">Ακρόαση Όλων</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Compact Controls Row (Clef, Key Signature, Threshold, Toggles) -->
+            <div class="mt-2.5 pt-2.5 border-t border-slate-800 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-12 gap-2.5 items-center">
+                <!-- Clef Selector -->
+                <div class="lg:col-span-2 flex flex-col gap-1">
+                    <label for="clefSelect" class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Κλειδί</label>
+                    <select id="clefSelect" class="w-full bg-slate-800 border border-slate-700 text-slate-100 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500/50">
+                        <option value="treble" selected>𝄞 Σολ (Treble)</option>
+                        <option value="bass">𝄢 Φα (Bass)</option>
+                    </select>
+                </div>
+
+                <!-- Key Signature -->
+                <div class="lg:col-span-3 flex flex-col gap-1">
+                    <label for="keySelect" class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Οπλισμός (Key Signature)</label>
+                    <select id="keySelect" class="w-full bg-slate-800 border border-slate-700 text-slate-100 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500/50">
+                        <option value="C" selected>C Major / A Minor (0)</option>
+                        <option value="G">G Major / E Minor (1# F#)</option>
+                        <option value="D">D Major / B Minor (2# F#, C#)</option>
+                        <option value="A">A Major / F# Minor (3# F#, C#, G#)</option>
+                        <option value="F">F Major / D Minor (1b Bb)</option>
+                        <option value="Bb">Bb Major / G Minor (2b Bb, Eb)</option>
+                        <option value="Eb">Eb Major / C Minor (3b Bb, Eb, Ab)</option>
+                    </select>
+                </div>
+
+                <!-- Threshold Slider -->
+                <div class="col-span-2 sm:col-span-2 lg:col-span-4 flex flex-col gap-1">
+                    <div class="flex items-center justify-between">
+                        <label for="thresholdSlider" class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Ευαισθησία (Threshold)</label>
+                        <div class="flex items-center gap-2">
+                            <span id="thresholdValue" class="text-[11px] font-mono text-amber-400">145</span>
+                            <label class="inline-flex items-center gap-1 text-[10px] text-slate-300 cursor-pointer">
+                                <input id="autoThreshold" type="checkbox" class="rounded border-slate-600 bg-slate-800 text-amber-500 focus:ring-0" checked>
+                                Auto
+                            </label>
+                        </div>
+                    </div>
+                    <input id="thresholdSlider" type="range" min="40" max="220" value="145" class="studio-slider w-full">
+                </div>
+
+                <!-- Overlay Toggles -->
+                <div class="col-span-2 sm:col-span-4 lg:col-span-3 flex items-center justify-start lg:justify-end gap-2 pt-2 lg:pt-4">
+                    <button id="toggleNotes" type="button" class="flex-1 lg:flex-initial inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 transition">
+                        <i data-lucide="tag" class="w-3.5 h-3.5"></i>
+                        <span>Νότες</span>
+                    </button>
+                    <button id="toggleLines" type="button" class="flex-1 lg:flex-initial inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30 transition">
+                        <i data-lucide="align-justify" class="w-3.5 h-3.5"></i>
+                        <span>Γραμμές</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Main Canvas / Camera Viewport -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col">
+            <!-- Status / Info Strip -->
+            <div class="px-3.5 py-2 bg-slate-850 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div id="statusMessage" class="flex items-center gap-2 text-slate-300">
+                    <i data-lucide="info" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i>
+                    <span>Πάτησε «Demo Παρτιτούρα» για δοκιμή ή «Κάμερα» / «Φωτογραφία».</span>
+                </div>
+                <div class="flex items-center gap-3 text-[11px] text-slate-400">
+                    <span id="staffStatus" class="font-mono">Πεντάγραμμο: —</span>
+                    <span id="noteCountStatus" class="font-mono text-emerald-400">Νότες: 0</span>
+                </div>
+            </div>
+
+            <!-- Interactive Viewport -->
+            <div id="canvasWrapper">
+                <video id="cameraFeed" autoplay playsinline muted></video>
+                <canvas id="mainCanvas"></canvas>
+
+                <!-- Camera Aim Guide Overlay (only visible in camera preview before freeze) -->
+                <div id="cameraGuide" class="hidden pointer-events-none absolute inset-x-4 sm:inset-x-10 top-1/2 -translate-y-1/2 h-32 sm:h-40 border-2 border-dashed border-amber-400/70 rounded-2xl flex flex-col items-center justify-between py-2 bg-amber-500/5">
+                    <span class="px-2.5 py-0.5 rounded-full bg-slate-950/80 text-amber-300 text-[11px] font-medium">Ευθυγράμμισε το πεντάγραμμο μέσα στο πλαίσιο</span>
+                    <div class="w-full px-4 flex flex-col gap-2.5 opacity-40">
+                        <div class="h-px bg-amber-300 w-full"></div>
+                        <div class="h-px bg-amber-300 w-full"></div>
+                        <div class="h-px bg-amber-300 w-full"></div>
+                        <div class="h-px bg-amber-300 w-full"></div>
+                        <div class="h-px bg-amber-300 w-full"></div>
+                    </div>
+                    <span class="px-2 py-0.5 rounded bg-slate-950/80 text-slate-300 text-[10px]">Καλός φωτισμός • Χωρίς σκιές</span>
+                </div>
+            </div>
+
+            <!-- Inline Quick Note Editor (shows when a note badge is clicked) -->
+            <div id="noteEditorBar" class="hidden px-3.5 py-2.5 bg-slate-800/95 border-t border-amber-500/40 flex flex-wrap items-center justify-between gap-2.5">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-sm flex items-center justify-center shadow" id="editorNoteBadge">C4</div>
+                    <div class="text-xs">
+                        <div class="font-semibold text-white">Επεξεργασία Νότας</div>
+                        <div class="text-slate-400 text-[11px]">Διόρθωσε ύψος, αλλοίωση ή διέγραψε</div>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button id="editDown" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold inline-flex items-center gap-1" title="Κατέβασμα κατά 1 θέση">
+                        <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                    </button>
+                    <button id="editUp" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold inline-flex items-center gap-1" title="Ανέβασμα κατά 1 θέση">
+                        <i data-lucide="chevron-up" class="w-4 h-4"></i>
+                    </button>
+
+                    <div class="h-5 w-px bg-slate-600 mx-0.5"></div>
+
+                    <button id="editSharp" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-amber-300 text-xs font-bold">#</button>
+                    <button id="editFlat" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-sky-300 text-xs font-bold">b</button>
+                    <button id="editNatural" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-bold" title="Αναίρεση">♮</button>
+
+                    <div class="h-5 w-px bg-slate-600 mx-0.5"></div>
+
+                    <button id="editPlay" type="button" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold inline-flex items-center gap-1">
+                        <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
+                        <span>Ήχος</span>
+                    </button>
+                    <button id="editDelete" type="button" class="px-2.5 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/30 text-xs font-semibold inline-flex items-center gap-1">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        <span>Διαγραφή</span>
+                    </button>
+                    <button id="editClose" type="button" class="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-white" title="Κλείσιμο">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Recognized Notes Summary Strip -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-3 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2 mb-1">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Αναγνωρισμένες Νότες (από αριστερά προς τα δεξιά)</span>
+                </div>
+                <div id="notesSummaryText" class="text-sm sm:text-base font-mono font-semibold text-amber-300 break-words leading-relaxed">
+                    —
+                </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <button id="btnClearNotes" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium transition">
+                    <i data-lucide="eraser" class="w-3.5 h-3.5"></i>
+                    <span>Καθαρισμός</span>
+                </button>
+                <button id="btnCopyNotes" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-semibold transition">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                    <span id="copyBtnText">Αντιγραφή Νότες</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- Mobile Workflow Hint & Tips -->
+        <footer class="text-center text-[11px] text-slate-500 pb-4 px-2">
+            <p class="mb-1">
+                <span class="text-slate-400 font-medium">Συμβουλή:</span>
+                Κάνε <span class="text-amber-400">κλικ πάνω σε ετικέτα νότας</span> για διόρθωση/ήχο, ή <span class="text-emerald-400">κλικ σε κενό σημείο του πενταγράμμου</span> για χειροκίνητη προσθήκη νότας.
+            </p>
+            <p>Η αναγνώριση (OMR) λειτουργεί καλύτερα σε καθαρές, μονόφωνες, τυπωμένες παρτιτούρες με ομοιόμορφο φωτισμό.</p>
+        </footer>
+    </main>
+
+    <!-- Custom Toast Notification -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 translate-y-3 transition-all duration-300 px-4 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white text-xs font-medium shadow-2xl flex items-center gap-2">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+        <span id="toastText">ΟΚ</span>
+    </div>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // ===========================
+        // 1. State & Constants
+        // ===========================
+        const DIATONIC_LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+        const LETTER_TO_SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+        // Key signature accidental maps
+        const KEY_SIGNATURES = {
+            'C':  {},
+            'G':  { F: '#' },
+            'D':  { F: '#', C: '#' },
+            'A':  { F: '#', C: '#', G: '#' },
+            'F':  { B: 'b' },
+            'Bb': { B: 'b', E: 'b' },
+            'Eb': { B: 'b', E: 'b', A: 'b' }
+        };
+
+        // App state
+        const state = {
+            stream: null,
+            cameraActive: false,
+            liveMode: false,
+            liveTimer: null,
+            sourceCanvas: document.createElement('canvas'), // stores raw clean image without overlays
+            hasImage: false,
+            staffLines: [], // array of 5 Y coordinates [top -> bottom]
+            lineGap: 0,
+            notes: [], // [{ id, x, y, stepIndex, accidentalOverride: null|'#'|'b'|'n', confidence }]
+            selectedNoteId: null,
+            playingNoteId: null,
+            isPlayingAll: false,
+            showNotes: true,
+            showLines: true,
+            clef: 'treble',
+            keySignature: 'C',
+            threshold: 145,
+            autoThreshold: true,
+            audioCtx: null
+        };
+
+        // DOM references
+        const mainCanvas = document.getElementById('mainCanvas');
+        const mainCtx = mainCanvas.getContext('2d');
+        const cameraFeed = document.getElementById('cameraFeed');
+        const cameraGuide = document.getElementById('cameraGuide');
+        const liveBadge = document.getElementById('liveBadge');
+        const btnCamera = document.getElementById('btnCamera');
+        const btnCapture = document.getElementById('btnCapture');
+        const btnLiveToggle = document.getElementById('btnLiveToggle');
+        const liveToggleText = document.getElementById('liveToggleText');
+        const fileInput = document.getElementById('fileInput');
+        const btnDemo = document.getElementById('btnDemo');
+        const btnRescan = document.getElementById('btnRescan');
+        const btnPlayAll = document.getElementById('btnPlayAll');
+        const playAllText = document.getElementById('playAllText');
+        const clefSelect = document.getElementById('clefSelect');
+        const keySelect = document.getElementById('keySelect');
+        const thresholdSlider = document.getElementById('thresholdSlider');
+        const thresholdValue = document.getElementById('thresholdValue');
+        const autoThreshold = document.getElementById('autoThreshold');
+        const toggleNotes = document.getElementById('toggleNotes');
+        const toggleLines = document.getElementById('toggleLines');
+        const statusMessage = document.getElementById('statusMessage');
+        const staffStatus = document.getElementById('staffStatus');
+        const noteCountStatus = document.getElementById('noteCountStatus');
+        const notesSummaryText = document.getElementById('notesSummaryText');
+        const btnCopyNotes = document.getElementById('btnCopyNotes');
+        const btnClearNotes = document.getElementById('btnClearNotes');
+        const noteEditorBar = document.getElementById('noteEditorBar');
+        const editorNoteBadge = document.getElementById('editorNoteBadge');
+        const toast = document.getElementById('toast');
+        const toastText = document.getElementById('toastText');
+
+        // ===========================
+        // 2. Utility & Toast
+        // ===========================
+        let toastTimeout = null;
+        function showToast(msg) {
+            toastText.textContent = msg;
+            toast.classList.remove('opacity-0', 'translate-y-3');
+            toast.classList.add('opacity-100', 'translate-y-0');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-3');
+                toast.classList.remove('opacity-100', 'translate-y-0');
+            }, 2200);
+        }
+
+        function setStatus(html) {
+            statusMessage.innerHTML = `<i data-lucide="info" class="w-3.5 h-3.5 text-amber-400 shrink-0"></i><span>${html}</span>`;
+            lucide.createIcons();
+        }
+
+        // ===========================
+        // 3. Music Theory Mapping
+        // ===========================
+        /**
+         * stepIndex represents diatonic steps above/below the BOTTOM staff line (line 4, index 0):
+         * 0 = bottom line (E4 in treble, G2 in bass)
+         * 1 = first space (F4 in treble, A2 in bass)
+         * 2 = second line (G4 in treble, B2 in bass)
+         * ...
+         * 8 = top line (F5 in treble, A3 in bass)
+         */
+        function getNoteInfo(stepIndex, accidentalOverride = null) {
+            const baseMidiLetterIndex = state.clef === 'treble'
+                ? (4 * 7 + 2)  // E4 -> octave 4, index 2 (E)
+                : (2 * 7 + 4); // G2 -> octave 2, index 4 (G)
+
+            const totalSteps = baseMidiLetterIndex + stepIndex;
+            const octave = Math.floor(totalSteps / 7);
+            const letterIndex = ((totalSteps % 7) + 7) % 7;
+            const letter = DIATONIC_LETTERS[letterIndex];
+
+            const keyMap = KEY_SIGNATURES[state.keySignature] || {};
+            let accidental = keyMap[letter] || '';
+
+            if (accidentalOverride === '#') accidental = '#';
+            else if (accidentalOverride === 'b') accidental = 'b';
+            else if (accidentalOverride === 'n') accidental = '';
+
+            const displayName = `${letter}${accidental}${octave}`;
+            let semitone = LETTER_TO_SEMITONE[letter];
+            if (accidental === '#') semitone += 1;
+            if (accidental === 'b') semitone -= 1;
+
+            const midi = (octave + 1) * 12 + semitone;
+            const frequency = 440 * Math.pow(2, (midi - 69) / 12);
+
+            return { letter, accidental, octave, displayName, midi, frequency };
+        }
+
+        // ===========================
+        // 4. Web Audio Synthesizer
+        // ===========================
+        function ensureAudio() {
+            if (!state.audioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                state.audioCtx = new AudioCtx();
+            }
+            if (state.audioCtx.state === 'suspended') {
+                state.audioCtx.resume();
+            }
+        }
+
+        function playTone(frequency, duration = 0.42) {
+            try {
+                ensureAudio();
+                const ctx = state.audioCtx;
+                const now = ctx.currentTime;
+
+                const osc = ctx.createOscillator();
+                const osc2 = ctx.createOscillator();
+                const gain = ctx.createGain();
+
+                // Warm electric-piano-like blend
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(frequency, now);
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(frequency * 2, now);
+
+                const gain2 = ctx.createGain();
+                gain2.gain.setValueAtTime(0.12, now);
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.28, now + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+                osc.connect(gain);
+                osc2.connect(gain2);
+                gain2.connect(gain);
+                gain.connect(ctx.destination);
+
+                osc.start(now);
+                osc2.start(now);
+                osc.stop(now + duration + 0.05);
+                osc2.stop(now + duration + 0.05);
+            } catch (e) {
+                console.warn('Audio error:', e);
+            }
+        }
+
+        let playAllTimer = null;
+        function togglePlayAll() {
+            if (state.isPlayingAll) {
+                stopPlayAll();
+                return;
+            }
+            const sorted = [...state.notes].sort((a, b) => a.x - b.x);
+            if (!sorted.length) {
+                showToast('Δεν υπάρχουν νότες για αναπαραγωγή');
+                return;
+            }
+            state.isPlayingAll = true;
+            playAllText.textContent = 'Διακοπή';
+            let idx = 0;
+
+            const step = () => {
+                if (!state.isPlayingAll || idx >= sorted.length) {
+                    stopPlayAll();
+                    return;
+                }
+                const note = sorted[idx];
+                state.playingNoteId = note.id;
+                const info = getNoteInfo(note.stepIndex, note.accidentalOverride);
+                playTone(info.frequency, 0.38);
+                renderCanvas();
+                idx++;
+                playAllTimer = setTimeout(step, 420);
+            };
+            step();
+        }
+
+        function stopPlayAll() {
+            state.isPlayingAll = false;
+            state.playingNoteId = null;
+            clearTimeout(playAllTimer);
+            playAllText.textContent = 'Ακρόαση Όλων';
+            renderCanvas();
+        }
+
+        // ===========================
+        // 5. Camera & Image Input
+        // ===========================
+        async function startCamera() {
+            if (state.cameraActive) {
+                stopCamera();
+                return;
+            }
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: { ideal: 'environment' },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                });
+                state.stream = stream;
+                state.cameraActive = true;
+                cameraFeed.srcObject = stream;
+                cameraFeed.style.display = 'block';
+                cameraGuide.classList.remove('hidden');
+                btnCapture.classList.remove('hidden');
+                btnLiveToggle.classList.remove('hidden');
+                btnCamera.innerHTML = `<i data-lucide="camera-off" class="w-4 h-4"></i><span>Κλείσιμο</span>`;
+                btnCamera.classList.replace('bg-amber-500', 'bg-slate-700');
+                btnCamera.classList.replace('text-slate-950', 'text-white');
+                setStatus('Κάμερα ενεργή. Ευθυγράμμισε το πεντάγραμμο και πάτησε «Πάγωμα Καρέ».');
+                lucide.createIcons();
+            } catch (err) {
+                console.error(err);
+                showToast('Δεν δόθηκε πρόσβαση στην κάμερα (δοκίμασε HTTPS ή ανέβασμα φωτογραφίας).');
+                setStatus('Αδυναμία πρόσβασης στην κάμερα. Χρησιμοποίησε «Φωτογραφία» ή «Demo Παρτιτούρα».');
+            }
+        }
+
+        function stopCamera() {
+            stopLiveMode();
+            if (state.stream) {
+                state.stream.getTracks().forEach(t => t.stop());
+                state.stream = null;
+            }
+            state.cameraActive = false;
+            cameraFeed.style.display = 'none';
+            cameraGuide.classList.add('hidden');
+            btnCapture.classList.add('hidden');
+            btnLiveToggle.classList.add('hidden');
+            btnCamera.innerHTML = `<i data-lucide="camera" class="w-4 h-4"></i><span>Κάμερα</span>`;
+            btnCamera.classList.replace('bg-slate-700', 'bg-amber-500');
+            btnCamera.classList.replace('text-white', 'text-slate-950');
+            lucide.createIcons();
+        }
+
+        function captureFrame(keepCameraOpen = false) {
+            if (!state.cameraActive || !cameraFeed.videoWidth) return;
+            const maxW = 1100;
+            const scale = Math.min(1, maxW / cameraFeed.videoWidth);
+            const w = Math.round(cameraFeed.videoWidth * scale);
+            const h = Math.round(cameraFeed.videoHeight * scale);
+
+            state.sourceCanvas.width = w;
+            state.sourceCanvas.height = h;
+            const sctx = state.sourceCanvas.getContext('2d');
+            sctx.drawImage(cameraFeed, 0, 0, w, h);
+            state.hasImage = true;
+
+            if (!keepCameraOpen) {
+                stopCamera();
+                setStatus('Καρέ παγώθηκε. Ανάλυση πενταγράμμου...');
+            }
+            runOMR();
+        }
+
+        function toggleLiveMode() {
+            if (state.liveMode) stopLiveMode();
+            else {
+                state.liveMode = true;
+                liveBadge.classList.remove('hidden');
+                liveBadge.classList.add('inline-flex');
+                liveToggleText.textContent = 'Stop Live';
+                cameraFeed.style.opacity = '0.15';
+                setStatus('Live Mode (Beta) ενεργό — σάρωση κάθε 700ms.');
+                state.liveTimer = setInterval(() => {
+                    if (state.cameraActive && state.liveMode) captureFrame(true);
+                }, 700);
+            }
+        }
+
+        function stopLiveMode() {
+            state.liveMode = false;
+            clearInterval(state.liveTimer);
+            liveBadge.classList.add('hidden');
+            liveBadge.classList.remove('inline-flex');
+            liveToggleText.textContent = 'Live Mode (Beta)';
+            cameraFeed.style.opacity = '1';
+        }
+
+        function handleFileUpload(e) {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            stopCamera();
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    const maxW = 1200;
+                    const scale = Math.min(1, maxW / img.width);
+                    const w = Math.round(img.width * scale);
+                    const h = Math.round(img.height * scale);
+                    state.sourceCanvas.width = w;
+                    state.sourceCanvas.height = h;
+                    const sctx = state.sourceCanvas.getContext('2d');
+                    sctx.drawImage(img, 0, 0, w, h);
+                    state.hasImage = true;
+                    state.selectedNoteId = null;
+                    closeEditor();
+                    runOMR();
+                    showToast('Η φωτογραφία φορτώθηκε!');
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+            e.target.value = '';
+        }
+
+        // ===========================
+        // 6. Demo Sheet Music Generator
+        // ===========================
+        function loadDemoSheet() {
+            stopCamera();
+            stopPlayAll();
+            const w = 1040;
+            const h = 380;
+            state.sourceCanvas.width = w;
+            state.sourceCanvas.height = h;
+            const ctx = state.sourceCanvas.getContext('2d');
+
+            // Crisp paper background
+            ctx.fillStyle = '#fdfcf9';
+            ctx.fillRect(0, 0, w, h);
+
+            // Subtle title on sheet
+            ctx.fillStyle = '#334155';
+            ctx.font = '600 18px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('StaffLens Demo — C Major Scale (C4 – G5)', w / 2, 48);
+
+            // Staff geometry
+            const startX = 64;
+            const endX = w - 64;
+            const lineGap = 24;
+            const topY = 126;
+
+            // Draw 5 clean staff lines
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 5; i++) {
+                const y = topY + i * lineGap;
+                ctx.beginPath();
+                ctx.moveTo(startX, y);
+                ctx.lineTo(endX, y);
+                ctx.stroke();
+            }
+
+            // Left & right barlines
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(startX, topY);
+            ctx.lineTo(startX, topY + 4 * lineGap);
+            ctx.moveTo(endX, topY);
+            ctx.lineTo(endX, topY + 4 * lineGap);
+            ctx.stroke();
+
+            // Treble Clef glyph
+            ctx.fillStyle = '#0f172a';
+            ctx.font = '112px serif';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('𝄞', startX + 8, topY + lineGap * 2.15);
+
+            // Sample ascending notes: stepIndex from bottom line (E4 = 0)
+            // C4=-2, D4=-1, E4=0, F4=1, G4=2, A4=3, B4=4, C5=5, D5=6, E5=7, F5=8, G5=9
+            const demoSteps = [-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+            const firstNoteX = 195;
+            const stepX = 68;
+            const bottomY = topY + 4 * lineGap;
+
+            demoSteps.forEach((step, idx) => {
+                const x = firstNoteX + idx * stepX;
+                const y = bottomY - step * (lineGap / 2);
+
+                // Ledger line for C4
+                if (step === -2) {
+                    ctx.strokeStyle = '#1e293b';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(x - 19, y);
+                    ctx.lineTo(x + 19, y);
+                    ctx.stroke();
+                }
+
+                // Draw oval notehead (filled black)
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(-0.22);
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath();
+                ctx.ellipse(0, 0, lineGap * 0.56, lineGap * 0.42, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+
+                // Draw stem
+                ctx.strokeStyle = '#0f172a';
+                ctx.lineWidth = 2.4;
+                ctx.beginPath();
+                if (step < 4) {
+                    ctx.moveTo(x + lineGap * 0.48, y);
+                    ctx.lineTo(x + lineGap * 0.48, y - lineGap * 2.8);
+                } else {
+                    ctx.moveTo(x - lineGap * 0.48, y);
+                    ctx.lineTo(x - lineGap * 0.48, y + lineGap * 2.8);
+                }
+                ctx.stroke();
+            });
+
+            // Double barline dividers for realism
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 1.6;
+            [firstNoteX + 3.5 * stepX, firstNoteX + 7.5 * stepX].forEach(bx => {
+                ctx.beginPath();
+                ctx.moveTo(bx, topY);
+                ctx.lineTo(bx, topY + 4 * lineGap);
+                ctx.stroke();
+            });
+
+            state.clef = 'treble';
+            clefSelect.value = 'treble';
+            state.hasImage = true;
+            state.selectedNoteId = null;
+            closeEditor();
+            runOMR();
+            setStatus('Demo παρτιτούρα έτοιμη! Δοκίμασε αλλαγή Οπλισμού (π.χ. F Major) ή πάτησε «Ακρόαση Όλων».');
+        }
+
+        // ===========================
+        // 7. Pure JS OMR Engine
+        // ===========================
+        function runOMR() {
+            if (!state.hasImage) return;
+            const w = state.sourceCanvas.width;
+            const h = state.sourceCanvas.height;
+            const sctx = state.sourceCanvas.getContext('2d');
+            const imgData = sctx.getImageData(0, 0, w, h);
+            const data = imgData.data;
+
+            // 7a. Convert to grayscale & compute brightness stats
+            const gray = new Uint8Array(w * h);
+            let sum = 0;
+            for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+                const g = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+                gray[p] = g;
+                sum += g;
+            }
+            const mean = sum / (w * h);
+
+            // Auto-adaptive threshold if checked
+            let thresh = state.threshold;
+            if (state.autoThreshold) {
+                thresh = Math.max(60, Math.min(185, Math.round(mean * 0.62)));
+                state.threshold = thresh;
+                thresholdSlider.value = thresh;
+                thresholdValue.textContent = thresh;
+            }
+
+            // Binarize (1 = dark ink, 0 = background)
+            const bin = new Uint8Array(w * h);
+            for (let i = 0; i < gray.length; i++) {
+                bin[i] = gray[i] < thresh ? 1 : 0;
+            }
+
+            // 7b. Horizontal projection profile to locate 5 staff lines
+            const rowProj = new Int32Array(h);
+            for (let y = 0; y < h; y++) {
+                let count = 0;
+                const rowOff = y * w;
+                for (let x = 0; x < w; x++) {
+                    if (bin[rowOff + x]) count++;
+                }
+                rowProj[y] = count;
+            }
+
+            // Find local peaks above threshold (strong horizontal lines)
+            const maxProj = Math.max(...rowProj);
+            const lineThreshold = Math.max(w * 0.25, maxProj * 0.45);
+            const rawLines = [];
+            let inLine = false;
+            let startY = 0;
+            for (let y = 0; y < h; y++) {
+                if (rowProj[y] >= lineThreshold) {
+                    if (!inLine) { inLine = true; startY = y; }
+                } else if (inLine) {
+                    rawLines.push(Math.round((startY + y - 1) / 2));
+                    inLine = false;
+                }
+            }
+            if (inLine) rawLines.push(Math.round((startY + h - 1) / 2));
+
+            // Select the best group of 5 evenly spaced lines
+            let staffLines = [];
+            let bestScore = Infinity;
+            if (rawLines.length >= 5) {
+                for (let i = 0; i <= rawLines.length - 5; i++) {
+                    const group = rawLines.slice(i, i + 5);
+                    const gaps = [
+                        group[1] - group[0],
+                        group[2] - group[1],
+                        group[3] - group[2],
+                        group[4] - group[3]
+                    ];
+                    const avgGap = gaps.reduce((a, b) => a + b, 0) / 4;
+                    if (avgGap < 6 || avgGap > h / 4) continue;
+                    const variance = gaps.reduce((s, g) => s + Math.abs(g - avgGap), 0);
+                    if (variance < bestScore) {
+                        bestScore = variance;
+                        staffLines = group;
+                    }
+                }
+            }
+
+            state.staffLines = staffLines;
+            if (staffLines.length !== 5) {
+                state.lineGap = 0;
+                state.notes = [];
+                staffStatus.textContent = 'Πεντάγραμμο: Δεν βρέθηκε';
+                setStatus('Δεν εντοπίστηκαν καθαρές 5 γραμμές. Ρύθμισε το Threshold ή βγάλε πιο επίπεδη λήψη.');
+                renderCanvas();
+                updateSummary();
+                return;
+            }
+
+            const lineGap = (staffLines[4] - staffLines[0]) / 4;
+            state.lineGap = lineGap;
+            staffStatus.textContent = `Πεντάγραμμο: OK (gap ${Math.round(lineGap)}px)`;
+
+            // 7c. Remove thin horizontal staff lines to isolate noteheads
+            const clean = new Uint8Array(bin);
+            const stripRadius = Math.max(1, Math.round(lineGap * 0.14));
+            for (const ly of staffLines) {
+                for (let x = 0; x < w; x++) {
+                    // Only erase pixel if there isn't a thick dark blob above/below it
+                    const yTop = Math.max(0, ly - stripRadius - 2);
+                    const yBot = Math.min(h - 1, ly + stripRadius + 2);
+                    const hasAbove = bin[yTop * w + x];
+                    const hasBelow = bin[yBot * w + x];
+                    if (!(hasAbove && hasBelow)) {
+                        for (let y = Math.max(0, ly - stripRadius); y <= Math.min(h - 1, ly + stripRadius); y++) {
+                            clean[y * w + x] = 0;
+                        }
+                    }
+                }
+            }
+
+            // 7d. Notehead detection via matched box/density scan in staff region
+            const yMin = Math.max(0, Math.round(staffLines[0] - lineGap * 2.2));
+            const yMax = Math.min(h - 1, Math.round(staffLines[4] + lineGap * 2.2));
+            const xMin = Math.round(w * 0.13); // skip clef area on far left
+            const xMax = Math.round(w * 0.94);
+
+            const rx = Math.max(4, Math.round(lineGap * 0.48));
+            const ry = Math.max(3, Math.round(lineGap * 0.36));
+            const candidates = [];
+
+            const stepScan = Math.max(2, Math.round(lineGap * 0.2));
+            for (let y = yMin + ry; y <= yMax - ry; y += stepScan) {
+                for (let x = xMin + rx; x <= xMax - rx; x += stepScan) {
+                    if (!clean[y * w + x]) continue;
+
+                    // Compute dark pixel fill ratio inside oval notehead box
+                    let filled = 0;
+                    let total = 0;
+                    for (let dy = -ry; dy <= ry; dy++) {
+                        const ny = y + dy;
+                        const rowOff = ny * w;
+                        for (let dx = -rx; dx <= rx; dx++) {
+                            if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1.05) {
+                                total++;
+                                if (clean[rowOff + x + dx]) filled++;
+                            }
+                        }
+                    }
+                    const ratio = filled / total;
+                    if (ratio >= 0.72) {
+                        candidates.push({ x, y, ratio });
+                    }
+                }
+            }
+
+            // Non-maximum suppression (merge nearby detections of the same notehead)
+            candidates.sort((a, b) => b.ratio - a.ratio);
+            const detected = [];
+            const minDist = lineGap * 0.95;
+            for (const c of candidates) {
+                const tooClose = detected.some(d => Math.hypot(d.x - c.x, d.y - c.y) < minDist);
+                if (!tooClose) {
+                    // Snap Y center to nearest diatonic half-gap step
+                    const bottomY = staffLines[4];
+                    const stepIndex = Math.round((bottomY - c.y) / (lineGap / 2));
+                    const snappedY = bottomY - stepIndex * (lineGap / 2);
+                    detected.push({
+                        id: 'n_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+                        x: c.x,
+                        y: snappedY,
+                        stepIndex,
+                        accidentalOverride: null,
+                        confidence: c.ratio
+                    });
+                }
+            }
+
+            detected.sort((a, b) => a.x - b.x);
+            state.notes = detected;
+            renderCanvas();
+            updateSummary();
+
+            if (!state.liveMode) {
+                setStatus(`Ανιχνεύθηκαν ${detected.length} νότες. Κάνε κλικ σε οποιαδήποτε νότα για ήχο ή διόρθωση.`);
+            }
+        }
+
+        // ===========================
+        // 8. Canvas Rendering (AR Overlay)
+        // ===========================
+        function renderCanvas() {
+            if (!state.hasImage) {
+                // Empty placeholder state
+                mainCanvas.width = 900;
+                mainCanvas.height = 340;
+                mainCtx.fillStyle = '#0f172a';
+                mainCtx.fillRect(0, 0, 900, 340);
+
+                // Decorative faint staff lines
+                mainCtx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+                mainCtx.lineWidth = 2;
+                for (let i = 0; i < 5; i++) {
+                    const y = 110 + i * 26;
+                    mainCtx.beginPath();
+                    mainCtx.moveTo(80, y);
+                    mainCtx.lineTo(820, y);
+                    mainCtx.stroke();
+                }
+
+                mainCtx.fillStyle = '#94a3b8';
+                mainCtx.font = '600 18px Inter, sans-serif';
+                mainCtx.textAlign = 'center';
+                mainCtx.fillText('Καμία εικόνα ακόμη', 450, 152);
+                mainCtx.fillStyle = '#64748b';
+                mainCtx.font = '400 14px Inter, sans-serif';
+                mainCtx.fillText('Πάτησε «Demo Παρτιτούρα», «Κάμερα» ή ανέβασε μια «Φωτογραφία».', 450, 184);
+                return;
+            }
+
+            const w = state.sourceCanvas.width;
+            const h = state.sourceCanvas.height;
+            mainCanvas.width = w;
+            mainCanvas.height = h;
+            mainCtx.drawImage(state.sourceCanvas, 0, 0);
+
+            // Draw detected staff lines overlay
+            if (state.showLines && state.staffLines.length === 5) {
+                mainCtx.save();
+                mainCtx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+                mainCtx.lineWidth = 1.6;
+                mainCtx.setLineDash([8, 6]);
+                state.staffLines.forEach(ly => {
+                    mainCtx.beginPath();
+                    mainCtx.moveTo(0, ly);
+                    mainCtx.lineTo(w, ly);
+                    mainCtx.stroke();
+                });
+                mainCtx.restore();
+            }
+
+            // Draw AR-style pill badges for each note
+            if (state.showNotes) {
+                const badgeFont = Math.max(12, Math.min(18, Math.round((state.lineGap || 24) * 0.62)));
+                mainCtx.font = `800 ${badgeFont}px Inter, sans-serif`;
+                mainCtx.textAlign = 'center';
+                mainCtx.textBaseline = 'middle';
+
+                for (const note of state.notes) {
+                    const info = getNoteInfo(note.stepIndex, note.accidentalOverride);
+                    const isSelected = note.id === state.selectedNoteId;
+                    const isPlaying = note.id === state.playingNoteId;
+
+                    // Target circle on notehead
+                    mainCtx.save();
+                    mainCtx.beginPath();
+                    mainCtx.arc(note.x, note.y, Math.max(8, (state.lineGap || 24) * 0.45), 0, Math.PI * 2);
+                    mainCtx.fillStyle = isPlaying
+                        ? 'rgba(16, 185, 129, 0.45)'
+                        : isSelected
+                            ? 'rgba(245, 158, 11, 0.45)'
+                            : 'rgba(16, 185, 129, 0.22)';
+                    mainCtx.fill();
+                    mainCtx.lineWidth = isSelected || isPlaying ? 3 : 2;
+                    mainCtx.strokeStyle = isPlaying ? '#10b981' : isSelected ? '#f59e0b' : '#10b981';
+                    mainCtx.stroke();
+                    mainCtx.restore();
+
+                    // Floating pill badge above notehead
+                    const label = info.displayName;
+                    const padX = 8;
+                    const textW = mainCtx.measureText(label).width;
+                    const pillW = Math.max(32, textW + padX * 2);
+                    const pillH = badgeFont + 10;
+                    const pillX = note.x - pillW / 2;
+                    const pillY = Math.max(6, note.y - (state.lineGap || 24) * 1.45 - pillH / 2);
+
+                    // Connecting stem line from badge to note
+                    mainCtx.strokeStyle = isSelected ? 'rgba(245, 158, 11, 0.7)' : 'rgba(15, 23, 42, 0.4)';
+                    mainCtx.lineWidth = 1.5;
+                    mainCtx.beginPath();
+                    mainCtx.moveTo(note.x, pillY + pillH);
+                    mainCtx.lineTo(note.x, note.y - (state.lineGap || 24) * 0.45);
+                    mainCtx.stroke();
+
+                    // Pill background
+                    mainCtx.save();
+                    mainCtx.shadowColor = 'rgba(0,0,0,0.45)';
+                    mainCtx.shadowBlur = 8;
+                    mainCtx.shadowOffsetY = 2;
+                    mainCtx.fillStyle = isPlaying ? '#10b981' : isSelected ? '#f59e0b' : '#0f172a';
+                    roundRect(mainCtx, pillX, pillY, pillW, pillH, 999);
+                    mainCtx.fill();
+                    mainCtx.lineWidth = 2;
+                    mainCtx.strokeStyle = isPlaying ? '#a7f3d0' : isSelected ? '#fef3c7' : '#10b981';
+                    mainCtx.stroke();
+                    mainCtx.restore();
+
+                    // Pill text
+                    mainCtx.fillStyle = isPlaying || isSelected ? '#0b101b' : '#34d399';
+                    mainCtx.fillText(label, note.x, pillY + pillH / 2 + 0.5);
+
+                    // Store hit area for clicking
+                    note._hit = {
+                        pillX, pillY, pillW, pillH,
+                        cx: note.x, cy: note.y, r: Math.max(14, (state.lineGap || 24) * 0.7)
+                    };
+                }
+            }
+        }
+
+        function roundRect(ctx, x, y, w, h, r) {
+            const radius = Math.min(r, w / 2, h / 2);
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.arcTo(x + w, y, x + w, y + h, radius);
+            ctx.arcTo(x + w, y + h, x, y + h, radius);
+            ctx.arcTo(x, y + h, x, y, radius);
+            ctx.arcTo(x, y, x + w, y, radius);
+            ctx.closePath();
+        }
+
+        function updateSummary() {
+            const sorted = [...state.notes].sort((a, b) => a.x - b.x);
+            noteCountStatus.textContent = `Νότες: ${sorted.length}`;
+            if (!sorted.length) {
+                notesSummaryText.textContent = '—';
+                return;
+            }
+            notesSummaryText.textContent = sorted
+                .map(n => getNoteInfo(n.stepIndex, n.accidentalOverride).displayName)
+                .join('  -  ');
+        }
+
+        // ===========================
+        // 9. Interactive Click / Edit
+        // ===========================
+        mainCanvas.addEventListener('click', (e) => {
+            if (!state.hasImage) return;
+            const rect = mainCanvas.getBoundingClientRect();
+            const scaleX = mainCanvas.width / rect.width;
+            const scaleY = mainCanvas.height / rect.height;
+            const cx = (e.clientX - rect.left) * scaleX;
+            const cy = (e.clientY - rect.top) * scaleY;
+
+            // Check if user clicked an existing notehead or badge
+            const hitNote = state.notes.find(n => {
+                if (!n._hit) return false;
+                const inPill = cx >= n._hit.pillX - 4 && cx <= n._hit.pillX + n._hit.pillW + 4 &&
+                               cy >= n._hit.pillY - 4 && cy <= n._hit.pillY + n._hit.pillH + 4;
+                const inCircle = Math.hypot(cx - n._hit.cx, cy - n._hit.cy) <= n._hit.r;
+                return inPill || inCircle;
+            });
+
+            if (hitNote) {
+                selectNote(hitNote);
+                return;
+            }
+
+            // Otherwise, if staff lines exist, allow manual note addition
+            if (state.staffLines.length === 5 && state.lineGap > 0) {
+                const bottomY = state.staffLines[4];
+                const stepIndex = Math.round((bottomY - cy) / (state.lineGap / 2));
+                if (stepIndex >= -6 && stepIndex <= 14) {
+                    const snappedY = bottomY - stepIndex * (state.lineGap / 2);
+                    const newNote = {
+                        id: 'm_' + Date.now(),
+                        x: cx,
+                        y: snappedY,
+                        stepIndex,
+                        accidentalOverride: null,
+                        confidence: 1
+                    };
+                    state.notes.push(newNote);
+                    state.notes.sort((a, b) => a.x - b.x);
+                    selectNote(newNote);
+                    updateSummary();
+                    showToast('Προστέθηκε χειροκίνητη νότα');
+                }
+            }
+        });
+
+        function selectNote(note) {
+            state.selectedNoteId = note.id;
+            const info = getNoteInfo(note.stepIndex, note.accidentalOverride);
+            editorNoteBadge.textContent = info.displayName;
+            noteEditorBar.classList.remove('hidden');
+            playTone(info.frequency, 0.35);
+            renderCanvas();
+        }
+
+        function closeEditor() {
+            state.selectedNoteId = null;
+            noteEditorBar.classList.add('hidden');
+            renderCanvas();
+        }
+
+        function mutateSelected(fn) {
+            const note = state.notes.find(n => n.id === state.selectedNoteId);
+            if (!note) return;
+            fn(note);
+            if (state.staffLines.length === 5 && state.lineGap > 0) {
+                note.y = state.staffLines[4] - note.stepIndex * (state.lineGap / 2);
+            }
+            const info = getNoteInfo(note.stepIndex, note.accidentalOverride);
+            editorNoteBadge.textContent = info.displayName;
+            playTone(info.frequency, 0.3);
+            renderCanvas();
+            updateSummary();
+        }
+
+        // Editor button bindings
+        document.getElementById('editUp').addEventListener('click', () => mutateSelected(n => { n.stepIndex += 1; }));
+        document.getElementById('editDown').addEventListener('click', () => mutateSelected(n => { n.stepIndex -= 1; }));
+        document.getElementById('editSharp').addEventListener('click', () => mutateSelected(n => { n.accidentalOverride = n.accidentalOverride === '#' ? null : '#'; }));
+        document.getElementById('editFlat').addEventListener('click', () => mutateSelected(n => { n.accidentalOverride = n.accidentalOverride === 'b' ? null : 'b'; }));
+        document.getElementById('editNatural').addEventListener('click', () => mutateSelected(n => { n.accidentalOverride = 'n'; }));
+        document.getElementById('editPlay').addEventListener('click', () => {
+            const note = state.notes.find(n => n.id === state.selectedNoteId);
+            if (note) playTone(getNoteInfo(note.stepIndex, note.accidentalOverride).frequency, 0.45);
+        });
+        document.getElementById('editDelete').addEventListener('click', () => {
+            state.notes = state.notes.filter(n => n.id !== state.selectedNoteId);
+            closeEditor();
+            updateSummary();
+            showToast('Η νότα διαγράφηκε');
+        });
+        document.getElementById('editClose').addEventListener('click', closeEditor);
+
+        // ===========================
+        // 10. Event Bindings
+        // ===========================
+        btnCamera.addEventListener('click', startCamera);
+        btnCapture.addEventListener('click', () => captureFrame(false));
+        btnLiveToggle.addEventListener('click', toggleLiveMode);
+        fileInput.addEventListener('change', handleFileUpload);
+        btnDemo.addEventListener('click', loadDemoSheet);
+        btnRescan.addEventListener('click', () => {
+            if (!state.hasImage) return showToast('Φόρτωσε πρώτα μια παρτιτούρα');
+            runOMR();
+            showToast('Έγινε επανασάρωση');
+        });
+        btnPlayAll.addEventListener('click', togglePlayAll);
+
+        clefSelect.addEventListener('change', (e) => {
+            state.clef = e.target.value;
+            renderCanvas();
+            updateSummary();
+            if (state.selectedNoteId) {
+                const n = state.notes.find(x => x.id === state.selectedNoteId);
+                if (n) editorNoteBadge.textContent = getNoteInfo(n.stepIndex, n.accidentalOverride).displayName;
+            }
+        });
+
+        keySelect.addEventListener('change', (e) => {
+            state.keySignature = e.target.value;
+            renderCanvas();
+            updateSummary();
+            if (state.selectedNoteId) {
+                const n = state.notes.find(x => x.id === state.selectedNoteId);
+                if (n) editorNoteBadge.textContent = getNoteInfo(n.stepIndex, n.accidentalOverride).displayName;
+            }
+            showToast(`Οπλισμός: ${e.target.value}`);
+        });
+
+        thresholdSlider.addEventListener('input', (e) => {
+            autoThreshold.checked = false;
+            state.autoThreshold = false;
+            state.threshold = Number(e.target.value);
+            thresholdValue.textContent = state.threshold;
+        });
+        thresholdSlider.addEventListener('change', () => {
+            if (state.hasImage) runOMR();
+        });
+
+        autoThreshold.addEventListener('change', (e) => {
+            state.autoThreshold = e.target.checked;
+            if (state.hasImage) runOMR();
+        });
+
+        toggleNotes.addEventListener('click', () => {
+            state.showNotes = !state.showNotes;
+            toggleNotes.classList.toggle('bg-emerald-500/15', state.showNotes);
+            toggleNotes.classList.toggle('text-emerald-300', state.showNotes);
+            toggleNotes.classList.toggle('border-emerald-500/30', state.showNotes);
+            toggleNotes.classList.toggle('bg-slate-800', !state.showNotes);
+            toggleNotes.classList.toggle('text-slate-400', !state.showNotes);
+            toggleNotes.classList.toggle('border-slate-700', !state.showNotes);
+            renderCanvas();
+        });
+
+        toggleLines.addEventListener('click', () => {
+            state.showLines = !state.showLines;
+            toggleLines.classList.toggle('bg-amber-500/15', state.showLines);
+            toggleLines.classList.toggle('text-amber-300', state.showLines);
+            toggleLines.classList.toggle('border-amber-500/30', state.showLines);
+            toggleLines.classList.toggle('bg-slate-800', !state.showLines);
+            toggleLines.classList.toggle('text-slate-400', !state.showLines);
+            toggleLines.classList.toggle('border-slate-700', !state.showLines);
+            renderCanvas();
+        });
+
+        btnClearNotes.addEventListener('click', () => {
+            state.notes = [];
+            closeEditor();
+            updateSummary();
+            showToast('Οι νότες καθαρίστηκαν');
+        });
+
+        btnCopyNotes.addEventListener('click', () => {
+            const text = notesSummaryText.textContent.trim();
+            if (!text || text === '—') {
+                showToast('Δεν υπάρχουν νότες για αντιγραφή');
+                return;
+            }
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('Αντιγράφηκε: ' + text);
+        });
+
+        // Initial render with empty state
+        renderCanvas();
+    </script>
+</body>
+</html>
